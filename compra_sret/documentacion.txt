@@ -1,0 +1,25 @@
+Fecha: 2026-06-26
+Soporte: Verificacion de costos en compra sin retencion con descuento.
+
+Regla validada:
+- dmov_cun_dmov guarda el costo bruto unitario.
+- dmov_pun_dmov guarda el costo neto unitario.
+- dmov_cto_dmov guarda el total neto del producto.
+- dmov_ds1_dmov guarda el porcentaje de descuento.
+
+Ejemplo:
+- Cantidad: 55
+- Costo bruto unitario: 24.11
+- Subtotal bruto: 1326.05
+- Descuento total: 120.55
+- Total neto: 1205.50
+- Costo neto unitario: 1205.50 / 55 = 21.918182
+
+Valores esperados en saedmov:
+- dmov_cun_dmov = 24.11
+- dmov_pun_dmov = 21.918182
+- dmov_cto_dmov = 1205.50
+
+Nota:
+- El ingreso debe conservar ambos valores.
+- Si kardex necesita costo real de inventario, debe usar dmov_pun_dmov o dmov_cto_dmov / dmov_can_dmov.

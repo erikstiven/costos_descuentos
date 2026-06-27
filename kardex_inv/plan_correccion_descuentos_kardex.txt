@@ -1,0 +1,128 @@
+Fecha: 2026-06-26
+Modulo: kardex_inv
+Soporte: Correccion de costos en kardex para compras con descuento
+
+Contexto:
+- En compras con descuento, el ingreso guarda dos costos:
+  - dmov_cun_dmov: costo bruto unitario.
+  - dmov_pun_dmov: costo neto unitario.
+- El inventario/kardex debe valorarse con costo neto.
+- Ejemplo validado:
+  - Cantidad: 55
+  - Costo bruto unitario: 24.11
+  - Total bruto: 1326.05
+  - Descuento: 120.55
+  - Total neto: 1205.50
+  - Costo neto unitario: 21.918182
+
+Estado actual confirmado:
+- La base actual es supermagprueba.
+- El ingreso de compras esta correcto si guarda:
+  - dmov_cun_dmov = 24.11
+  - dmov_pun_dmov = 21.918182
+  - dmov_cto_dmov = 1205.50
+- El procedimiento real public.sp_kardex_inv_web usa dmov_cun_dmov.
+- Por eso el kardex principal puede valorar con costo bruto.
+- El modal de detalle de movimiento tambien usa dmov_cun_dmov para mostrar COSTO.
+
+Objetivo:
+- No cambiar la forma en que se ingresa la compra.
+- No cambiar inventario_compra.
+- No cambiar compra_sret.
+- Corregir kardex para que use costo neto en compras con descuento.
+
+Plan de trabajo:
+
+1. Respaldar definicion actual del procedimiento
+- Obtener pg_get_functiondef(public.sp_kardex_inv_web).
+- Guardar respaldo antes de modificar.
+- No ejecutar cambios en produccion sin aprobacion.
+
+2. Corregir procedimiento sp_kardex_inv_web
+- Cambiar los costos de movimientos actuales.
+- Donde usa dmov_cun_dmov como costo unitario, usar costo neto:
+  CASE
+    WHEN dmov_can_dmov <> 0 AND dmov_cto_dmov > 0
+    THEN dmov_cto_dmov / dmov_can_dmov
+    ELSE dmov_pun_dmov
+  END
+
+3. Corregir saldo anterior dentro del mismo procedimiento
+- Donde calcula valores anteriores con:
+  C.dmov_cun_dmov * C.dmov_can_dmov
+- Usar valor neto:
+  CASE
+    WHEN C.dmov_can_dmov <> 0 AND C.dmov_cto_dmov > 0
+    THEN C.dmov_cto_dmov
+    ELSE C.dmov_pun_dmov * C.dmov_can_dmov
+  END
+
+4. Corregir modal visual del kardex
+- Archivo: WebApp/modulos/kardex_inv/_Ajax.server.php
+- En el SELECT del detalle, agregar dmov_pun_dmov.
+- Cambiar lectura:
+  $dmov_pun_dmov = $oIfx->f('dmov_cun_dmov');
+- Por:
+  $dmov_pun_dmov = $oIfx->f('dmov_pun_dmov');
+- Esto solo afecta visualizacion del modal.
+- No guarda datos.
+
+5. No tocar sincronizar_costos_all en esta primera fase
+- Ese proceso actualiza saedmov y saeprbo.
+- Puede afectar disponibles/costos.
+- Se debe analizar aparte antes de modificar.
+
+6. Validacion en base de pruebas
+- Insertar o usar una compra de prueba con descuento.
+- Validar saedmov:
+  SELECT
+    dmov_num_comp,
+    dmov_can_dmov,
+    dmov_cun_dmov,
+    dmov_pun_dmov,
+    dmov_cto_dmov,
+    dmov_pto_dmov,
+    dmov_ds1_dmov
+  FROM saedmov
+  WHERE dmov_num_comp = NUMERO_COMPROBANTE;
+
+- Resultado esperado:
+  - dmov_cun_dmov = 24.11
+  - dmov_pun_dmov = 21.918182
+  - dmov_cto_dmov = 1205.50
+
+7. Validar kardex principal
+- Generar kardex del producto.
+- El ingreso debe mostrar costo neto:
+  - costo ingreso = 21.918182
+  - total ingreso = 1205.50
+- No debe valorar con 24.11.
+
+8. Validar modal detalle movimiento
+- Abrir detalle del movimiento desde kardex.
+- Debe mostrar:
+  - COSTO = 21.918182
+  - DESCUENTO = 9.090909
+  - TOTAL = 1205.50
+
+9. Validar impacto
+- Confirmar que no se modificaron tablas por abrir kardex.
+- Confirmar que no se altero saedmov.
+- Confirmar que no se altero saeprbo.
+- Confirmar que facturas sin descuento siguen igual:
+  - dmov_cun_dmov = dmov_pun_dmov
+  - kardex no cambia comportamiento visible.
+
+10. Fase posterior
+- Analizar sincronizar_costos_all.
+- Revisar si usa dmov_cun_dmov para compras.
+- Definir correccion separada si recalcula costos con bruto.
+
+Riesgo principal:
+- Cambiar sincronizacion sin analizar puede modificar costos almacenados.
+- Por eso la primera fase solo corrige reporte kardex y modal.
+
+Resumen de decision:
+- El problema no esta en el ingreso de la factura.
+- El problema esta en la lectura/calculo del kardex.
+- Kardex debe usar costo neto, no costo bruto.

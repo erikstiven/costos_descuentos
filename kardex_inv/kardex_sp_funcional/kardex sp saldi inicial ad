@@ -1,0 +1,476 @@
+CREATE OR REPLACE FUNCTION "public"."sp_kardex_saldo_inicial_ad"("id_empresa" int4, "id_sucursal" int4, "id_bodega" int4, "fecha_corte" date, "cod_producto" text=''::text)
+  RETURNS TABLE("cod_prod" varchar, "nombre" varchar, "fecha" date, "sucursal" varchar, "bodega" varchar, "tipo_movimiento" text, "documento" text, "nombre_cliente" text, "costo" numeric, "cantidad" numeric) AS $BODY$
+BEGIN
+
+
+/**  VALIDA SI HAY PRODUCTO  **/
+IF(cod_producto != '') THEN
+	
+	
+	/**  VALIDA SI HAY BODEGA  **/
+	IF (id_bodega = 0) THEN
+	
+	/** inicio sql **/
+	   return query 
+     select x.cod_prod, x.producto_nombre, x.fecha, x.sucursal, x.bodega, x.tipo_movimiento, x.cod_factura, x.nombre_cliente, MAX(x.costo) as costo, SUM(x.cantidad) as cantidad  from (
+
+select
+dm.dmov_cod_prod as cod_prod,
+(select prod_nom_prod from saeprod where prod_cod_prod = dm.dmov_cod_prod and prod_cod_sucu = mv.minv_cod_sucu) as producto_nombre,
+(select sucu_nom_sucu from saesucu where sucu_cod_sucu = mv.minv_cod_sucu) as sucursal,
+(select bode_nom_bode from saebode where bode_cod_bode = dm.dmov_cod_bode) as bodega,
+'SALDOS INICIALES' as tipo_movimiento,
+'SALDOS INICIALES' as destinatario,
+COALESCE((
+select dd.dmov_pun_dmov from saedmov dd
+inner join saeminv miv on (miv.minv_num_comp = dd.dmov_num_comp and miv.minv_cod_empr = dd.dmov_cod_empr 
+and miv.minv_cod_sucu = dd.dmov_cod_sucu and miv.minv_cod_ejer = dd.dmov_cod_ejer and miv.minv_num_prdo = dd.dmov_num_prdo)
+inner join saetran trr on (trr.tran_cod_tran = miv.minv_cod_tran and trr.tran_cod_empr  = miv.minv_cod_empr 
+and trr.tran_cod_modu = miv.minv_cod_modu)
+inner join saedefi deff on (deff.defi_cod_tran = miv.minv_cod_tran and deff.defi_cod_empr = trr.tran_cod_empr 
+and deff.defi_cod_sucu = trr.tran_cod_sucu and deff.defi_cod_modu = trr.tran_cod_modu)
+where 
+miv.minv_cod_empr = mv.minv_cod_empr
+and deff.defi_tip_defi in ('0','6') 
+and dd.dmov_pun_dmov > 0
+and dd.dmov_cod_prod = dm.dmov_cod_prod
+ORDER BY miv.minv_fmov desc
+limit 1
+), '0') as costo,
+sum(case def.defi_tip_defi
+	when '0' then dm.dmov_can_dmov	
+	when '1' then - dm.dmov_can_dmov
+	when '5' then  dm.dmov_can_dmov
+	when '6' then - dm.dmov_can_dmov
+end) as cantidad,
+mv.minv_cod_empr as cod_empresa,
+mv.minv_cod_sucu as cod_sucursal,
+dm.dmov_cod_bode as cod_bodega,
+fecha_corte as fecha,
+'' as cod_factura,
+0 as cod_clpv,
+'' as nombre_cliente
+from saedmov dm
+inner join saeminv mv on (mv.minv_num_comp = dm.dmov_num_comp and mv.minv_cod_empr = dm.dmov_cod_empr 
+and mv.minv_cod_sucu = dm.dmov_cod_sucu and mv.minv_cod_ejer = dm.dmov_cod_ejer and mv.minv_num_prdo = dm.dmov_num_prdo)
+inner join saetran tr on (tr.tran_cod_tran = mv.minv_cod_tran and tr.tran_cod_empr  = mv.minv_cod_empr 
+and tr.tran_cod_modu = mv.minv_cod_modu)
+inner join saedefi def on (def.defi_cod_tran = mv.minv_cod_tran and def.defi_cod_empr = tr.tran_cod_empr 
+and def.defi_cod_sucu = tr.tran_cod_sucu and def.defi_cod_modu = tr.tran_cod_modu)
+where 
+dm.dmov_can_dmov <> 0 and 
+def.defi_tip_defi in ('0','1','5','6') and
+mv.minv_cod_empr = id_empresa and
+dm.dmov_cod_prod = cod_producto and
+mv.minv_fmov < fecha_corte 
+GROUP BY
+dm.dmov_cod_prod,
+mv.minv_cod_empr,
+mv.minv_cod_sucu,
+dm.dmov_cod_bode
+UNION
+select
+dm.dmov_cod_prod as cod_prod,
+(select prod_nom_prod from saeprod where prod_cod_prod = dm.dmov_cod_prod and prod_cod_sucu = sub.subo_cod_sucu) as producto_nombre,
+(select sucu_nom_sucu from saesucu where sucu_cod_sucu = sub.subo_cod_sucu) as sucursal,
+(select bode_nom_bode from saebode where bode_cod_bode = dm.dmov_bod_envi) as bodega,
+'SALDOS INICIALES' as tipo_movimiento,
+'SALDOS INICIALES' as destinatario,
+'0' as costo,
+sum(case def.defi_tip_defi
+	when '0' then dm.dmov_can_dmov	
+	when '1' then - dm.dmov_can_dmov
+	when '5' then  dm.dmov_can_dmov
+	when '6' then  dm.dmov_can_dmov
+end) as cantidad,
+mv.minv_cod_empr as cod_empresa,
+sub.subo_cod_sucu as cod_sucursal,
+dm.dmov_bod_envi as cod_bodega,
+fecha_corte as fecha,
+'' as cod_factura,
+0 as cod_clpv,
+'' as nombre_cliente
+from saedmov dm
+inner join saeminv mv on (mv.minv_num_comp = dm.dmov_num_comp and mv.minv_cod_empr = dm.dmov_cod_empr 
+and mv.minv_cod_sucu = dm.dmov_cod_sucu and mv.minv_cod_ejer = dm.dmov_cod_ejer and mv.minv_num_prdo = dm.dmov_num_prdo)
+inner join saetran tr on (tr.tran_cod_tran = mv.minv_cod_tran and tr.tran_cod_empr  = mv.minv_cod_empr 
+and tr.tran_cod_modu = mv.minv_cod_modu)
+inner join saedefi def on (def.defi_cod_tran = mv.minv_cod_tran and def.defi_cod_empr = tr.tran_cod_empr 
+and def.defi_cod_sucu = tr.tran_cod_sucu and def.defi_cod_modu = tr.tran_cod_modu)
+inner join saebode bo on (bo.bode_cod_bode = dm.dmov_bod_envi and bo.bode_cod_empr = dm.dmov_cod_empr) 
+inner join saesubo sub on (sub.subo_cod_bode = bo.bode_cod_bode and sub.subo_cod_empr = dm.dmov_cod_empr) 
+where 
+dm.dmov_can_dmov <> 0 and 
+def.defi_tip_defi in ('0','1','5','6') and
+mv.minv_cod_empr = id_empresa and
+dm.dmov_cod_prod = cod_producto and
+mv.minv_fmov < fecha_corte 
+GROUP BY
+dm.dmov_cod_prod,
+mv.minv_cod_empr,
+sub.subo_cod_sucu,
+dm.dmov_bod_envi
+
+) x group by 
+x.cod_prod, x.producto_nombre, x.fecha, x.sucursal, x.bodega, x.tipo_movimiento, x.cod_factura, x.nombre_cliente;
+
+	
+  /** fin sql **/
+	
+	ELSE
+
+	
+		/** inicio sql **/
+	   return query 
+     select x.cod_prod, x.producto_nombre, x.fecha, x.sucursal, x.bodega, x.tipo_movimiento, x.cod_factura, x.nombre_cliente, MAX(x.costo) as costo, SUM(x.cantidad) as cantidad  from (
+
+select
+dm.dmov_cod_prod as cod_prod,
+(select prod_nom_prod from saeprod where prod_cod_prod = dm.dmov_cod_prod and prod_cod_sucu = mv.minv_cod_sucu) as producto_nombre,
+(select sucu_nom_sucu from saesucu where sucu_cod_sucu = mv.minv_cod_sucu) as sucursal,
+(select bode_nom_bode from saebode where bode_cod_bode = dm.dmov_cod_bode) as bodega,
+
+'SALDOS INICIALES' as tipo_movimiento,
+'SALDOS INICIALES' as destinatario,
+COALESCE((
+select dd.dmov_pun_dmov from saedmov dd
+inner join saeminv miv on (miv.minv_num_comp = dd.dmov_num_comp and miv.minv_cod_empr = dd.dmov_cod_empr 
+and miv.minv_cod_sucu = dd.dmov_cod_sucu and miv.minv_cod_ejer = dd.dmov_cod_ejer and miv.minv_num_prdo = dd.dmov_num_prdo)
+inner join saetran trr on (trr.tran_cod_tran = miv.minv_cod_tran and trr.tran_cod_empr  = miv.minv_cod_empr 
+and trr.tran_cod_modu = miv.minv_cod_modu)
+inner join saedefi deff on (deff.defi_cod_tran = miv.minv_cod_tran and deff.defi_cod_empr = trr.tran_cod_empr 
+and deff.defi_cod_sucu = trr.tran_cod_sucu and deff.defi_cod_modu = trr.tran_cod_modu)
+where 
+miv.minv_cod_empr = mv.minv_cod_empr
+and deff.defi_tip_defi in ('0','6') 
+and dd.dmov_pun_dmov > 0
+and dd.dmov_cod_prod = dm.dmov_cod_prod
+and (dd.dmov_cod_bode = id_bodega or dd.dmov_bod_envi = id_bodega)
+ORDER BY miv.minv_fmov desc
+limit 1
+), '0') as costo,
+sum(case def.defi_tip_defi
+	when '0' then dm.dmov_can_dmov	
+	when '1' then - dm.dmov_can_dmov
+	when '5' then  dm.dmov_can_dmov
+	when '6' then - dm.dmov_can_dmov
+end) as cantidad,
+mv.minv_cod_empr as cod_empresa,
+mv.minv_cod_sucu as cod_sucursal,
+dm.dmov_cod_bode as cod_bodega,
+fecha_corte as fecha,
+'' as cod_factura,
+0 as cod_clpv,
+'' as nombre_cliente
+from saedmov dm
+inner join saeminv mv on (mv.minv_num_comp = dm.dmov_num_comp and mv.minv_cod_empr = dm.dmov_cod_empr 
+and mv.minv_cod_sucu = dm.dmov_cod_sucu and mv.minv_cod_ejer = dm.dmov_cod_ejer and mv.minv_num_prdo = dm.dmov_num_prdo)
+inner join saetran tr on (tr.tran_cod_tran = mv.minv_cod_tran and tr.tran_cod_empr  = mv.minv_cod_empr 
+and tr.tran_cod_modu = mv.minv_cod_modu)
+inner join saedefi def on (def.defi_cod_tran = mv.minv_cod_tran and def.defi_cod_empr = tr.tran_cod_empr 
+and def.defi_cod_sucu = tr.tran_cod_sucu and def.defi_cod_modu = tr.tran_cod_modu)
+where 
+dm.dmov_can_dmov <> 0 and 
+def.defi_tip_defi in ('0','1','5','6') and
+mv.minv_cod_empr = id_empresa and
+dm.dmov_cod_prod = cod_producto and
+mv.minv_fmov < fecha_corte and
+dm.dmov_cod_bode = id_bodega
+GROUP BY
+dm.dmov_cod_prod,
+mv.minv_cod_empr,
+mv.minv_cod_sucu,
+dm.dmov_cod_bode
+UNION
+select
+dm.dmov_cod_prod as cod_prod,
+(select prod_nom_prod from saeprod where prod_cod_prod = dm.dmov_cod_prod and prod_cod_sucu = sub.subo_cod_sucu) as producto_nombre,
+(select sucu_nom_sucu from saesucu where sucu_cod_sucu = sub.subo_cod_sucu) as sucursal,
+(select bode_nom_bode from saebode where bode_cod_bode = dm.dmov_bod_envi) as bodega,
+'SALDOS INICIALES' as tipo_movimiento,
+'SALDOS INICIALES' as destinatario,
+'0' as costo,
+sum(case def.defi_tip_defi
+	when '0' then dm.dmov_can_dmov	
+	when '1' then - dm.dmov_can_dmov
+	when '5' then  dm.dmov_can_dmov
+	when '6' then  dm.dmov_can_dmov
+end) as cantidad,
+mv.minv_cod_empr as cod_empresa,
+sub.subo_cod_sucu as cod_sucursal,
+dm.dmov_bod_envi as cod_bodega,
+fecha_corte as fecha,
+'' as cod_factura,
+0 as cod_clpv,
+'' as nombre_cliente
+from saedmov dm
+inner join saeminv mv on (mv.minv_num_comp = dm.dmov_num_comp and mv.minv_cod_empr = dm.dmov_cod_empr 
+and mv.minv_cod_sucu = dm.dmov_cod_sucu and mv.minv_cod_ejer = dm.dmov_cod_ejer and mv.minv_num_prdo = dm.dmov_num_prdo)
+inner join saetran tr on (tr.tran_cod_tran = mv.minv_cod_tran and tr.tran_cod_empr  = mv.minv_cod_empr 
+and tr.tran_cod_modu = mv.minv_cod_modu)
+inner join saedefi def on (def.defi_cod_tran = mv.minv_cod_tran and def.defi_cod_empr = tr.tran_cod_empr 
+and def.defi_cod_sucu = tr.tran_cod_sucu and def.defi_cod_modu = tr.tran_cod_modu)
+inner join saebode bo on (bo.bode_cod_bode = dm.dmov_bod_envi and bo.bode_cod_empr = dm.dmov_cod_empr) 
+inner join saesubo sub on (sub.subo_cod_bode = bo.bode_cod_bode and sub.subo_cod_empr = dm.dmov_cod_empr) 
+where 
+dm.dmov_can_dmov <> 0 and 
+def.defi_tip_defi in ('0','1','5','6') and
+mv.minv_cod_empr = id_empresa and
+dm.dmov_cod_prod = cod_producto and
+mv.minv_fmov < fecha_corte and 
+dm.dmov_bod_envi = id_bodega
+GROUP BY
+dm.dmov_cod_prod,
+mv.minv_cod_empr,
+sub.subo_cod_sucu,
+dm.dmov_bod_envi
+
+) x group by 
+x.cod_prod, x.producto_nombre, x.fecha, x.sucursal, x.bodega, x.tipo_movimiento, x.cod_factura, x.nombre_cliente;
+
+	
+  /** fin sql **/
+	
+	
+	END IF;
+	
+
+ELSE
+
+
+	/**  VALIDA SI HAY BODEGA  **/
+	IF (id_bodega = 0) THEN
+	
+	/**INICIO SQL**/
+	
+	    return query 
+     select x.cod_prod, x.producto_nombre, x.fecha, x.sucursal, x.bodega, x.tipo_movimiento, x.cod_factura, x.nombre_cliente, MAX(x.costo) as costo, SUM(x.cantidad) as cantidad from (
+
+select
+dm.dmov_cod_prod as cod_prod,
+(select prod_nom_prod from saeprod where prod_cod_prod = dm.dmov_cod_prod and prod_cod_sucu = mv.minv_cod_sucu) as producto_nombre,
+(select sucu_nom_sucu from saesucu where sucu_cod_sucu = mv.minv_cod_sucu) as sucursal,
+(select bode_nom_bode from saebode where bode_cod_bode = dm.dmov_cod_bode) as bodega,
+'SALDOS INICIALES' as tipo_movimiento,
+'SALDOS INICIALES' as destinatario,
+COALESCE((
+select dd.dmov_pun_dmov from saedmov dd
+inner join saeminv miv on (miv.minv_num_comp = dd.dmov_num_comp and miv.minv_cod_empr = dd.dmov_cod_empr 
+and miv.minv_cod_sucu = dd.dmov_cod_sucu and miv.minv_cod_ejer = dd.dmov_cod_ejer and miv.minv_num_prdo = dd.dmov_num_prdo)
+inner join saetran trr on (trr.tran_cod_tran = miv.minv_cod_tran and trr.tran_cod_empr  = miv.minv_cod_empr 
+and trr.tran_cod_modu = miv.minv_cod_modu)
+inner join saedefi deff on (deff.defi_cod_tran = miv.minv_cod_tran and deff.defi_cod_empr = trr.tran_cod_empr 
+and deff.defi_cod_sucu = trr.tran_cod_sucu and deff.defi_cod_modu = trr.tran_cod_modu)
+where 
+miv.minv_cod_empr = mv.minv_cod_empr
+and deff.defi_tip_defi in ('0','6') 
+and dd.dmov_pun_dmov > 0
+and dd.dmov_cod_prod = dm.dmov_cod_prod
+ORDER BY miv.minv_fmov desc
+limit 1
+), '0') as costo,
+sum(case def.defi_tip_defi
+	when '0' then dm.dmov_can_dmov	
+	when '1' then - dm.dmov_can_dmov
+	when '5' then  dm.dmov_can_dmov
+	when '6' then - dm.dmov_can_dmov
+end) as cantidad,
+mv.minv_cod_empr as cod_empresa,
+mv.minv_cod_sucu as cod_sucursal,
+dm.dmov_cod_bode as cod_bodega,
+fecha_corte as fecha,
+'' as cod_factura,
+0 as cod_clpv,
+'' as nombre_cliente
+from saedmov dm
+inner join saeminv mv on (mv.minv_num_comp = dm.dmov_num_comp and mv.minv_cod_empr = dm.dmov_cod_empr 
+and mv.minv_cod_sucu = dm.dmov_cod_sucu and mv.minv_cod_ejer = dm.dmov_cod_ejer and mv.minv_num_prdo = dm.dmov_num_prdo)
+inner join saetran tr on (tr.tran_cod_tran = mv.minv_cod_tran and tr.tran_cod_empr  = mv.minv_cod_empr 
+and tr.tran_cod_modu = mv.minv_cod_modu)
+inner join saedefi def on (def.defi_cod_tran = mv.minv_cod_tran and def.defi_cod_empr = tr.tran_cod_empr 
+and def.defi_cod_sucu = tr.tran_cod_sucu and def.defi_cod_modu = tr.tran_cod_modu)
+where 
+dm.dmov_can_dmov <> 0 and 
+def.defi_tip_defi in ('0','1','5','6') and
+mv.minv_cod_empr = id_empresa and
+mv.minv_fmov < fecha_corte
+GROUP BY
+dm.dmov_cod_prod,
+mv.minv_cod_empr,
+mv.minv_cod_sucu,
+dm.dmov_cod_bode
+UNION
+select
+dm.dmov_cod_prod as cod_prod,
+(select prod_nom_prod from saeprod where prod_cod_prod = dm.dmov_cod_prod and prod_cod_sucu = sub.subo_cod_sucu) as producto_nombre,
+(select sucu_nom_sucu from saesucu where sucu_cod_sucu = sub.subo_cod_sucu) as sucursal,
+(select bode_nom_bode from saebode where bode_cod_bode = dm.dmov_bod_envi) as bodega,
+'SALDOS INICIALES' as tipo_movimiento,
+'SALDOS INICIALES' as destinatario,
+'0' as costo,
+sum(case def.defi_tip_defi
+	when '0' then dm.dmov_can_dmov	
+	when '1' then - dm.dmov_can_dmov
+	when '5' then  dm.dmov_can_dmov
+	when '6' then  dm.dmov_can_dmov
+end) as cantidad,
+mv.minv_cod_empr as cod_empresa,
+sub.subo_cod_sucu as cod_sucursal,
+dm.dmov_bod_envi as cod_bodega,
+fecha_corte as fecha,
+'' as cod_factura,
+0 as cod_clpv,
+'' as nombre_cliente
+from saedmov dm
+inner join saeminv mv on (mv.minv_num_comp = dm.dmov_num_comp and mv.minv_cod_empr = dm.dmov_cod_empr 
+and mv.minv_cod_sucu = dm.dmov_cod_sucu and mv.minv_cod_ejer = dm.dmov_cod_ejer and mv.minv_num_prdo = dm.dmov_num_prdo)
+inner join saetran tr on (tr.tran_cod_tran = mv.minv_cod_tran and tr.tran_cod_empr  = mv.minv_cod_empr 
+and tr.tran_cod_modu = mv.minv_cod_modu)
+inner join saedefi def on (def.defi_cod_tran = mv.minv_cod_tran and def.defi_cod_empr = tr.tran_cod_empr 
+and def.defi_cod_sucu = tr.tran_cod_sucu and def.defi_cod_modu = tr.tran_cod_modu)
+inner join saebode bo on (bo.bode_cod_bode = dm.dmov_bod_envi and bo.bode_cod_empr = dm.dmov_cod_empr) 
+inner join saesubo sub on (sub.subo_cod_bode = bo.bode_cod_bode and sub.subo_cod_empr = dm.dmov_cod_empr) 
+where 
+dm.dmov_can_dmov <> 0 and 
+def.defi_tip_defi in ('0','1','5','6') and
+mv.minv_cod_empr = id_empresa and
+mv.minv_fmov < fecha_corte 
+GROUP BY
+dm.dmov_cod_prod,
+mv.minv_cod_empr,
+sub.subo_cod_sucu,
+dm.dmov_bod_envi
+
+) x group by 
+x.cod_prod, x.producto_nombre, x.fecha, x.sucursal, x.bodega, x.tipo_movimiento, x.cod_factura, x.nombre_cliente;
+
+	/** FIN SQL **/
+	
+	ELSE
+	
+	
+		/**INICIO SQL**/
+	
+	    return query 
+     select x.cod_prod, x.producto_nombre, x.fecha, x.sucursal, x.bodega, x.tipo_movimiento, x.cod_factura, x.nombre_cliente, MAX(x.costo) as costo, SUM(x.cantidad) as cantidad  from (
+
+select
+dm.dmov_cod_prod as cod_prod,
+(select prod_nom_prod from saeprod where prod_cod_prod = dm.dmov_cod_prod and prod_cod_sucu = mv.minv_cod_sucu) as producto_nombre,
+(select sucu_nom_sucu from saesucu where sucu_cod_sucu = mv.minv_cod_sucu) as sucursal,
+(select bode_nom_bode from saebode where bode_cod_bode = dm.dmov_cod_bode) as bodega,
+'SALDOS INICIALES' as tipo_movimiento,
+'SALDOS INICIALES' as destinatario,
+COALESCE((
+select dd.dmov_pun_dmov from saedmov dd
+inner join saeminv miv on (miv.minv_num_comp = dd.dmov_num_comp and miv.minv_cod_empr = dd.dmov_cod_empr 
+and miv.minv_cod_sucu = dd.dmov_cod_sucu and miv.minv_cod_ejer = dd.dmov_cod_ejer and miv.minv_num_prdo = dd.dmov_num_prdo)
+inner join saetran trr on (trr.tran_cod_tran = miv.minv_cod_tran and trr.tran_cod_empr  = miv.minv_cod_empr 
+and trr.tran_cod_modu = miv.minv_cod_modu)
+inner join saedefi deff on (deff.defi_cod_tran = miv.minv_cod_tran and deff.defi_cod_empr = trr.tran_cod_empr 
+and deff.defi_cod_sucu = trr.tran_cod_sucu and deff.defi_cod_modu = trr.tran_cod_modu)
+where 
+miv.minv_cod_empr = mv.minv_cod_empr
+and deff.defi_tip_defi in ('0','6') 
+and dd.dmov_pun_dmov > 0
+and dd.dmov_cod_prod = dm.dmov_cod_prod
+and (dd.dmov_cod_bode = id_bodega or dd.dmov_bod_envi = id_bodega)
+ORDER BY miv.minv_fmov desc
+limit 1
+), '0') as costo,
+sum(case def.defi_tip_defi
+	when '0' then dm.dmov_can_dmov	
+	when '1' then - dm.dmov_can_dmov
+	when '5' then  dm.dmov_can_dmov
+	when '6' then - dm.dmov_can_dmov
+end) as cantidad,
+mv.minv_cod_empr as cod_empresa,
+mv.minv_cod_sucu as cod_sucursal,
+dm.dmov_cod_bode as cod_bodega,
+fecha_corte as fecha,
+'' as cod_factura,
+0 as cod_clpv,
+'' as nombre_cliente
+from saedmov dm
+inner join saeminv mv on (mv.minv_num_comp = dm.dmov_num_comp and mv.minv_cod_empr = dm.dmov_cod_empr 
+and mv.minv_cod_sucu = dm.dmov_cod_sucu and mv.minv_cod_ejer = dm.dmov_cod_ejer and mv.minv_num_prdo = dm.dmov_num_prdo)
+inner join saetran tr on (tr.tran_cod_tran = mv.minv_cod_tran and tr.tran_cod_empr  = mv.minv_cod_empr 
+and tr.tran_cod_modu = mv.minv_cod_modu)
+inner join saedefi def on (def.defi_cod_tran = mv.minv_cod_tran and def.defi_cod_empr = tr.tran_cod_empr 
+and def.defi_cod_sucu = tr.tran_cod_sucu and def.defi_cod_modu = tr.tran_cod_modu)
+where 
+dm.dmov_can_dmov <> 0 and 
+def.defi_tip_defi in ('0','1','5','6') and
+mv.minv_cod_empr = id_empresa and
+mv.minv_fmov < fecha_corte and
+dm.dmov_cod_bode = id_bodega
+GROUP BY
+dm.dmov_cod_prod,
+mv.minv_cod_empr,
+mv.minv_cod_sucu,
+dm.dmov_cod_bode
+UNION
+select
+dm.dmov_cod_prod as cod_prod,
+(select prod_nom_prod from saeprod where prod_cod_prod = dm.dmov_cod_prod and prod_cod_sucu = sub.subo_cod_sucu) as producto_nombre,
+(select sucu_nom_sucu from saesucu where sucu_cod_sucu = sub.subo_cod_sucu) as sucursal,
+(select bode_nom_bode from saebode where bode_cod_bode = dm.dmov_bod_envi) as bodega,
+'SALDOS INICIALES' as tipo_movimiento,
+'SALDOS INICIALES' as destinatario,
+'0' as costo,
+sum(case def.defi_tip_defi
+	when '0' then dm.dmov_can_dmov	
+	when '1' then - dm.dmov_can_dmov
+	when '5' then  dm.dmov_can_dmov
+	when '6' then  dm.dmov_can_dmov
+end) as cantidad,
+mv.minv_cod_empr as cod_empresa,
+sub.subo_cod_sucu as cod_sucursal,
+dm.dmov_bod_envi as cod_bodega,
+fecha_corte as fecha,
+'' as cod_factura,
+0 as cod_clpv,
+'' as nombre_cliente
+from saedmov dm
+inner join saeminv mv on (mv.minv_num_comp = dm.dmov_num_comp and mv.minv_cod_empr = dm.dmov_cod_empr 
+and mv.minv_cod_sucu = dm.dmov_cod_sucu and mv.minv_cod_ejer = dm.dmov_cod_ejer and mv.minv_num_prdo = dm.dmov_num_prdo)
+inner join saetran tr on (tr.tran_cod_tran = mv.minv_cod_tran and tr.tran_cod_empr  = mv.minv_cod_empr 
+and tr.tran_cod_modu = mv.minv_cod_modu)
+inner join saedefi def on (def.defi_cod_tran = mv.minv_cod_tran and def.defi_cod_empr = tr.tran_cod_empr 
+and def.defi_cod_sucu = tr.tran_cod_sucu and def.defi_cod_modu = tr.tran_cod_modu)
+inner join saebode bo on (bo.bode_cod_bode = dm.dmov_bod_envi and bo.bode_cod_empr = dm.dmov_cod_empr) 
+inner join saesubo sub on (sub.subo_cod_bode = bo.bode_cod_bode and sub.subo_cod_empr = dm.dmov_cod_empr) 
+where 
+dm.dmov_can_dmov <> 0 and 
+def.defi_tip_defi in ('0','1','5','6') and
+mv.minv_cod_empr = id_empresa and
+mv.minv_fmov < fecha_corte and 
+dm.dmov_bod_envi = id_bodega
+GROUP BY
+dm.dmov_cod_prod,
+mv.minv_cod_empr,
+sub.subo_cod_sucu,
+dm.dmov_bod_envi
+
+) x group by 
+x.cod_prod, x.producto_nombre, x.fecha, x.sucursal, x.bodega, x.tipo_movimiento, x.cod_factura, x.nombre_cliente;
+
+	/** FIN SQL **/
+	
+	END IF;
+
+	
+END IF;
+
+
+
+
+
+
+
+	
+END;
+$BODY$
+  LANGUAGE plpgsql VOLATILE
+  COST 100
+  ROWS 1000
